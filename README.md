@@ -68,6 +68,60 @@ GET /api/v1/alojamientos?destino=Oaxaca&fecha_inicio=2027-01-10&fecha_fin=2027-0
 
 Esta primera entrega cubre la búsqueda y no implementa autenticación. Antes de exponerla en producción, integra la autenticación y autorización por rol previstas en RF-002 y RNF-002.
 
+## Endpoint RF-011
+
+`POST /api/v1/reservas`
+
+El cuerpo debe incluir el alojamiento, las fechas de entrada y salida, y la cantidad de huéspedes:
+
+```json
+{
+  "alojamiento_id": 1,
+  "fecha_inicio": "2027-01-10",
+  "fecha_fin": "2027-01-12",
+  "num_huespedes": 2,
+  "arrendante_id": 4
+}
+```
+
+La API verifica que el usuario sea un arrendante activo, que el hospedaje esté aprobado y publicado, que exista la ventana de disponibilidad, que no haya bloqueos ni reservas confirmadas que se solapen, y que la cantidad de huéspedes no exceda la capacidad. El monto se calcula con el precio vigente del alojamiento y el número de noches.
+
+Para entornos integrados con autenticación, envíe `X-Usuario-ID` con el identificador del usuario autenticado. El encabezado tiene prioridad sobre `arrendante_id` enviado en el cuerpo. Hasta integrar RF-002, `arrendante_id` permite usar los datos de demostración.
+
+## Datos de prueba para RF-011
+
+Ejecute el siguiente script después de aplicar `schema_hospedajes.sql`:
+
+```powershell
+psql -h <DB_HOST> -p <DB_PORT> -U <DB_USER> -d <DB_NAME> -W -f .\scripts\seed_rf011.sql
+```
+
+El script crea un publicador, un arrendante y tres alojamientos aprobados y activos:
+
+| Caso | Fechas | Resultado esperado |
+|---|---|---|
+| Disponible | `2030-06-01` a `2030-06-03` | Reserva `201` con estado `solicitada` |
+| Excede capacidad | 5 huéspedes | Error `422` |
+| Bloqueado | `2030-06-10` a `2030-06-13` | Error `409` |
+| Reserva confirmada | `2030-07-10` a `2030-07-13` | Error `409` |
+
+Use el `alojamiento_id` devuelto por el script y el `usuario_id` del arrendante:
+
+```text
+POST /api/v1/reservas
+X-Usuario-ID: <usuario_id_del_arrendante>
+Content-Type: application/json
+
+{
+  "alojamiento_id": <alojamiento_disponible_id>,
+  "fecha_inicio": "2030-06-01",
+  "fecha_fin": "2030-06-03",
+  "num_huespedes": 2
+}
+```
+
+La respuesta debe incluir `precio_noche`, `monto_total = precio_noche * 2` y `estado = "solicitada"`. El publicador del alojamiento debe recibir una fila en `hospedaje.notificacion` con `tipo = 'reserva_solicitada'`.
+
 ## Pruebas
 
 ```powershell
